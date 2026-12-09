@@ -1,6 +1,7 @@
 // analyze.js — orchestrates the engine + pure analysis functions into the
 // full-game review pipeline. This is the async loop: one engine call per
-// position, ~N+1 calls for an N-move game.
+// position, ~N+1 calls for an N-move game (plus one extra search for each
+// candidate sacrifice).
 
 import { state } from "./state.js";
 import { Engine } from "./engine.js";
@@ -21,34 +22,30 @@ export function setupAnalyze() {
   document.getElementById("analyzeBtn").onclick = runAnalysis;
 }
 
-async function runAnalysis() {
-  if (state.currentMoves.length === 0) return;
-  const btn = document.getElementById("analyzeBtn");
-  btn.disabled = true;
-  const movetime = parseInt(document.getElementById("speedSelect").value, 10);
-  const eng = getEngine();
-  const progWrap = document.getElementById("progressWrap");
-  const progFill = document.getElementById("progressFill");
-  const progLabel = document.getElementById("progressLabel");
-  progWrap.classList.add("on");
-
+// The whole review pipeline, with no DOM code: give it the game's moves and
+// an engine, get back one analysis entry per ply. Kept separate from
+// runAnalysis() below so it can be unit tested with a fake (or real) engine.
+//
+// onProgress(done, total) is awaited after every ply, which lets the caller
+// update a progress bar and yield to the browser so it can repaint.
+export async function analyzeGame(moves, engine, movetime, onProgress = () => {}) {
   let fen = START_FEN;
-  state.currentFens = [START_FEN];
-  state.currentAnalysis = [];
-  let prev = await eng.analyze(fen, movetime);
+  const fens = [START_FEN];
+  const analysis = [];
+  let prev = await engine.analyze(fen, movetime);
 
-  for (let i = 0; i < state.currentMoves.length; i++) {
-    const mv = state.currentMoves[i];
+  for (let i = 0; i < moves.length; i++) {
+    const mv = moves[i];
     const scratch = new Chess(fen);
     scratch.move({ from: mv.from, to: mv.to, promotion: mv.promotion });
     const fenAfter = scratch.fen();
 
-    const after = await eng.analyze(fenAfter, movetime);
+    const after = await engine.analyze(fenAfter, movetime);
     const moverEvalBefore = prev.cpEquiv;
     const moverEvalAfter = -after.cpEquiv;
     const cpLoss = Math.max(0, moverEvalBefore - moverEvalAfter);
     const playedUci = uciOfMove(mv);
-    const playedIsBest = prev.bestUci && playedUci === prev.bestUci;
+    const playedIsBest = Boolean(prev.bestUci) && playedUci === prev.bestUci;
     let cls = classify(cpLoss, playedIsBest);
 
     let missedMate = false;
@@ -65,7 +62,7 @@ async function runAnalysis() {
       if (offered) {
         const others = new Chess(fen).moves({ verbose: true }).map(uciOfMove).filter((u) => u !== playedUci);
         if (others.length) {
-          const alt = await eng.analyze(fen, movetime, others);
+          const alt = await engine.analyze(fen, movetime, others);
           const kind = brilliantKind({ cpLoss, altEval: alt.cpEquiv, sacEval: moverEvalAfter });
           if (kind) {
             cls = "brilliant";
@@ -86,11 +83,11 @@ async function runAnalysis() {
       fenBefore: fen, fenAfter, mv, classification: cls,
       bestPv: prev.pv, replyPv: after.pv,
       before: prev, after,
-      actualReply: state.currentMoves[i + 1] || null,
+      actualReply: moves[i + 1] || null,
       ply: i, brilliance,
     });
 
-    state.currentAnalysis.push({
+    analysis.push({
       ply: i, san: mv.san, color: mv.color, piece: mv.piece,
       from: mv.from, to: mv.to,
       cpBefore: moverEvalBefore, cpAfter: moverEvalAfter, cpLoss,
@@ -100,17 +97,38 @@ async function runAnalysis() {
     });
 
     fen = fenAfter;
-    state.currentFens.push(fen);
+    fens.push(fen);
     prev = after;
-
-    const pct = Math.round(((i + 1) / state.currentMoves.length) * 100);
-    progFill.style.width = pct + "%";
-    progLabel.textContent = i + 1 + " / " + state.currentMoves.length;
-    await new Promise((r) => setTimeout(r, 0)); // yield so the UI can repaint
+    await onProgress(i + 1, moves.length);
   }
 
-  progWrap.classList.remove("on");
-  btn.disabled = false;
+  return { analysis, fens };
+}
+
+async function runAnalysis() {
+  if (state.currentMoves.length === 0) return;
+  const btn = document.getElementById("analyzeBtn");
+  btn.disabled = true;
+  const movetime = parseInt(document.getElementById("speedSelect").value, 10);
+  const progWrap = document.getElementById("progressWrap");
+  const progFill = document.getElementById("progressFill");
+  const progLabel = document.getElementById("progressLabel");
+  progWrap.classList.add("on");
+
+  try {
+    const { analysis, fens } = await analyzeGame(state.currentMoves, getEngine(), movetime, async (done, total) => {
+      progFill.style.width = Math.round((done / total) * 100) + "%";
+      progLabel.textContent = done + " / " + total;
+      await new Promise((r) => setTimeout(r, 0)); // yield so the UI can repaint
+    });
+    state.currentAnalysis = analysis;
+    state.currentFens = fens;
+  } finally {
+    // Re-enable the button even if the engine throws, so the user can retry.
+    progWrap.classList.remove("on");
+    btn.disabled = false;
+  }
+
   document.getElementById("boardPanel").classList.remove("hidden");
   state.currentPly = 0;
   renderAll();

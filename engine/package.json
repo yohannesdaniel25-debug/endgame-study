@@ -1,0 +1,4 @@
+{
+  "//": "stockfish-asm.js is a CommonJS script. Without this file, Node would treat it as an ES module (the root package.json says \"type\": \"module\") and refuse to run it, which the real-engine tests need. Browsers ignore this file.",
+  "type": "commonjs"
+}

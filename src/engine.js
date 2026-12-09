@@ -51,9 +51,13 @@ export class Engine {
         // Keep the PV only if it starts with the move the engine settled on.
         const lastPv = this._pending.lastPv || [];
         const pv = bestUci && lastPv[0] === bestUci ? lastPv : (bestUci ? [bestUci] : []);
+        // Mate scores become huge centipawn values, so faster mates rank
+        // higher. "mate 0" means the side to move is already checkmated, so
+        // it counts as lost (-30000); treating it as won would make every
+        // mating move look like a blunder.
         const result = {
           cpEquiv: this._pending.lastScoreType === "mate"
-            ? (this._pending.lastScoreVal >= 0
+            ? (this._pending.lastScoreVal > 0
                 ? 30000 - this._pending.lastScoreVal * 10
                 : -30000 - this._pending.lastScoreVal * 10)
             : (this._pending.lastScoreVal || 0),
