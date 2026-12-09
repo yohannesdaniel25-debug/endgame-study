@@ -87,24 +87,15 @@ nothing outside `board-ui.js` touches the `#board` element directly. Modules
 talk to each other through explicit `import`/`export`, not by poking at
 global variables.
 
-## Why it's built this way
 
-This started as a single 900-line HTML file (see the very first commit) and
-was deliberately restructured to be a learning project as much as a chess
-tool. Current state and roadmap:
 
-- [x] Plain JS split into modules with a clear dependency graph
-- [x] Real dev workflow (local server instead of double-clicking a file)
-- [x] Unit tests on the analysis logic, engine wrapper, review pipeline and
+- Plain JS split into modules with a clear dependency graph
+-  Real dev workflow (local server instead of double-clicking a file)
+-  Unit tests on the analysis logic, engine wrapper, review pipeline and
       storage, plus end-to-end tests against the real engine (Vitest)
-- [x] Continuous integration (GitHub Actions runs the tests on every push)
-- [ ] TypeScript conversion
-- [ ] Backend (Node/Express + SQLite or Postgres) so review history survives
-      a cleared browser and works across devices
-- [ ] Move engine analysis server-side for real Stockfish speed instead of
-      the slow ASM-JS build
+-  Continuous integration (GitHub Actions runs the tests on every push)
 
-## Known limitations, on purpose (not bugs)
+## Known limitations
 
 - Move judgments come from a shallow, time-boxed local search. Treat
   classifications as a strong guide, not gospel, especially near tier
